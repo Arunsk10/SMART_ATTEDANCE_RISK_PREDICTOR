@@ -1,0 +1,18 @@
+Frontend 
+1.cd frontend
+2.npm run dev
+
+Backend
+1.cd backend
+2.) .\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+
+
+
+Suppose
+
+user and password:
+
+Role	Email	Password
+Admin	admin@example.com	Admin@123
+Faculty	prof@example.com	Faculty@123
+Student	s1..s4@example.com	Student@123
