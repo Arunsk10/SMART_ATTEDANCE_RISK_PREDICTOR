@@ -1,47 +1,24 @@
-"""Risk-model interface.
+from datetime import datetime
+from uuid import uuid4
 
-Sprint 4 ships a transparent rule-based baseline (:mod:`app.ml.baseline`).
-A trained model (e.g. scikit-learn) can replace it later by implementing
-:class:`BaseRiskModel` — the service layer (:mod:`app.services.risk_service`)
-only depends on this interface, never on a concrete model class.
-"""
-
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from sqlalchemy import DateTime, MetaData, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
-@dataclass(frozen=True)
-class RiskContribution:
-    """Points contributed by a single feature, with a human-readable reason."""
-
-    feature: str
-    points: float
-    detail: str
+class Base(DeclarativeBase):
+    metadata = MetaData()
 
 
-@dataclass(frozen=True)
-class RiskResult:
-    """Output of a risk model for one (student, scope) pair."""
+class TimestampMixin:
+    """Provides created_at / updated_at columns for child models."""
 
-    score: float  # 0 (safest) .. 100 (riskiest)
-    category: str  # "low" | "medium" | "high"
-    contributions: tuple[RiskContribution, ...] = field(default_factory=tuple)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
 
 
-class BaseRiskModel(ABC):
-    """Interface every risk model must implement.
-
-    A future trained model would look like::
-
-        class SklearnRiskModel(BaseRiskModel):
-            model_version = "sklearn-v1"
-            def __init__(self, bundle_path: str): ...
-            def predict(self, features: RiskFeatures) -> RiskResult: ...
-    """
-
-    model_version: str = "base"
-
-    @abstractmethod
-    def predict(self, features: "RiskFeatures") -> RiskResult:
-        """Score pre-computed :class:`RiskFeatures`. Must be deterministic."""
-        raise NotImplementedError
+def uuid_str() -> str:
+    return str(uuid4())

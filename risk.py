@@ -1,46 +1,42 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
+from datetime import datetime
 
-from app.api.middleware.auth import require_roles
-from app.db.session import get_db
-from app.models.user import User, UserRole
-from app.schemas.auth import ApiResponse
-from app.schemas.risk import StudentRiskOverviewOut, SubjectRiskOut
-from app.services.risk_service import RiskService
+from sqlalchemy import DateTime, Float, ForeignKey, Index, JSON, String, func
+from sqlalchemy.orm import Mapped, mapped_column
 
-router = APIRouter(tags=["Risk"])
-
-STUDENT = require_roles(UserRole.STUDENT)
+from app.models.base import Base, TimestampMixin, uuid_str
 
 
-@router.get(
-    "/student/risk/overview",
-    response_model=ApiResponse[StudentRiskOverviewOut],
-    summary="Get attendance risk overview",
-)
-async def student_risk_overview(
-    db: AsyncSession = Depends(get_db),
-    student: User = Depends(STUDENT),
-) -> dict:
-    """Overall + per-subject risk from the baseline model.
+class RiskPrediction(Base, TimestampMixin):
+    """Append-only history of attendance risk predictions.
 
-    Predictions are computed deterministically from current attendance data
-    and persisted; unchanged inputs reuse the stored prediction.
+    Each row is the output of a risk model (see ``app/ml``) for one student,
+    either overall (``subject_id`` is NULL, ``scope == "overall"``) or for one
+    subject (``scope == "subject"``). Rows are never updated: a new prediction
+    is stored only when the underlying features changed (see ``feature_hash``),
+    so this table doubles as a risk-over-time history.
     """
-    overview = await RiskService.compute_student_risk(db, student.id)
-    return {"success": True, "data": overview}
 
+    __tablename__ = "risk_predictions"
+    __table_args__ = (
+        Index("idx_risk_student", "student_id"),
+        Index("idx_risk_student_subject", "student_id", "subject_id"),
+        Index("idx_risk_computed", "student_id", "computed_at"),
+    )
 
-@router.get(
-    "/student/risk/subjects/{subject_id}",
-    response_model=ApiResponse[SubjectRiskOut],
-    summary="Get attendance risk for one subject",
-)
-async def student_subject_risk(
-    subject_id: str,
-    db: AsyncSession = Depends(get_db),
-    student: User = Depends(STUDENT),
-) -> dict:
-    """Risk, score breakdown and explanations for a single subject."""
-    entry = await RiskService.compute_subject_risk(db, student.id, subject_id)
-    return {"success": True, "data": entry}
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    student_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    subject_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=True
+    )
+    scope: Mapped[str] = mapped_column(String(20), nullable=False, default="overall")
+    risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    risk_category: Mapped[str] = mapped_column(String(10), nullable=False, default="low")
+    model_version: Mapped[str] = mapped_column(String(30), nullable=False)
+    feature_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    features: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    explanations: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
